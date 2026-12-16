@@ -13,7 +13,7 @@ let nid = 1;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const send = (ws, o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 const rooms = {};
-for (const k in MODES) rooms[k] = { k, M: MODES[k], ents: [], queue: [], phase: 'lobby', pt: 1.5, R: MODES[k].R0, T: 0, tick: 0, evs: [], hd: 0, obs: [], pk: [], pu: 3, ev: { k: 0, t: 7, wx: 0, wy: 0 } };
+for (const k in MODES) rooms[k] = { k, M: MODES[k], ents: [], queue: [], phase: 'lobby', pt: 10, R: MODES[k].R0, T: 0, tick: 0, evs: [], hd: 0, obs: [], pk: [], pu: 3, ev: { k: 0, t: 7, wx: 0, wy: 0 } };
 const alive = rm => rm.ents.filter(e => !e.falling);
 
 function mk(rm, ws, name, skin, bot) {
@@ -137,8 +137,8 @@ function step(rm, dt) {
 }
 function loop(rm) {
   const humans = rm.ents.some(e => !e.bot);
-  if (!humans && rm.phase !== 'lobby') { rm.phase = 'lobby'; rm.pt = 1.5; rm.ents = []; rm.obs = []; rm.pk = []; return; }
-  if (rm.phase === 'lobby') { if (humans && (rm.pt -= DT) <= 0) startRound(rm); }
+  if (!humans && rm.phase !== 'lobby') { rm.phase = 'lobby'; rm.pt = 10; rm.ents = []; rm.obs = []; rm.pk = []; return; }
+  if (rm.phase === 'lobby') { if (rm.ents.filter(e => !e.bot).length >= 2 && rm.pt > 4) rm.pt = 4; if (humans && (rm.pt -= DT) <= 0) startRound(rm); }
   else if (rm.phase === 'count') { if ((rm.pt -= DT) <= 0) { rm.phase = 'play'; rm.T = 0; } }
   else if (rm.phase === 'play') {
     step(rm, DT);
@@ -148,10 +148,10 @@ function loop(rm) {
       if (al[0]) { al[0].place = 1; send(al[0].ws, { t: 'end', p: 1, k: al[0].k }); }
       rm.phase = 'over'; rm.pt = 4;
     }
-  } else if (rm.phase === 'over') { step(rm, DT); if ((rm.pt -= DT) <= 0) { rm.phase = 'lobby'; rm.pt = 1.5; } }
+  } else if (rm.phase === 'over') { step(rm, DT); if ((rm.pt -= DT) <= 0) { rm.phase = 'lobby'; rm.pt = 10; } }
   if (++rm.tick % 3 === 0) {
     if (humans || rm.queue.length) {
-      const msg = JSON.stringify({ t: 's', st: rm.phase, pt: Math.ceil(Math.max(0, rm.pt)), T: rm.T, R: rm.R, n: rm.ents.length, E: rm.ev.k,
+      const msg = JSON.stringify({ t: 's', st: rm.phase, pt: Math.ceil(Math.max(0, rm.pt)), T: rm.T, R: rm.R, n: rm.ents.length, h: rm.ents.filter(e => !e.bot).length + rm.queue.length, E: rm.ev.k,
         b: rm.ents.filter(e => e.fall < 1).map(e => [e.id, +e.x.toFixed(1), +e.y.toFixed(1), Math.round(e.vx), Math.round(e.vy), +e.r.toFixed(1), +e.fall.toFixed(2), e.dt > 0 ? 1 : 0, +e.cd.toFixed(1), e.skin, e.name, e.bot ? 1 : 0]),
         o: rm.obs.map(o => [Math.round(o.x), Math.round(o.y), o.r]), p: rm.pk.map(q => [Math.round(q.x), Math.round(q.y), q.k]), ev: rm.evs });
       for (const e of rm.ents.concat(rm.queue)) if (e.ws && e.ws.readyState === 1) e.ws.send(msg);
