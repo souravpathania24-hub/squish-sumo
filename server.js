@@ -13,7 +13,15 @@ let nid = 1;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const send = (ws, o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 const rooms = {};
-for (const k in MODES) rooms[k] = { k, M: MODES[k], ents: [], queue: [], phase: 'lobby', pt: 10, R: MODES[k].R0, T: 0, tick: 0, evs: [], hd: 0, obs: [], pk: [], pu: 3, ev: { k: 0, t: 7, wx: 0, wy: 0 } };
+const MAX_PRIVATE = 8; // max real players in a private room
+function mkRoom(mode, priv, auto) {
+  mode = MODES[mode] ? mode : 'classic';
+  let key = mode;
+  if (priv) { do { key = Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join(''); } while (rooms[key]); }
+  return rooms[key] = { k: key, mode, M: MODES[mode], priv: !!priv, auto: !!auto, go: false, hostId: 0, ents: [], queue: [], phase: 'lobby', pt: 10, R: MODES[mode].R0, T: 0, tick: 0, evs: [], hd: 0, obs: [], pk: [], pu: 3, ev: { k: 0, t: 7, wx: 0, wy: 0 } };
+}
+for (const k in MODES) mkRoom(k, false);
+const humanCount = rm => rm.ents.concat(rm.queue).filter(e => !e.bot).length;
 const alive = rm => rm.ents.filter(e => !e.falling);
 
 function mk(rm, ws, name, skin, bot) {
@@ -26,17 +34,25 @@ wss.on('connection', ws => {
   ws.on('message', d => {
     let m; try { m = JSON.parse(d); } catch (e) { return; }
     if (m.t === 'join' && !me) {
-      const rm = rooms[m.m] || rooms.classic;
+      let rm;
+      if (m.c) { rm = rooms[String(m.c).toUpperCase()]; if (!rm || !rm.priv) return send(ws, { t: 'err', m: 'Room not found. Check the code.' }); }
+      else if (m.p) rm = mkRoom(m.m, true, m.a);
+      else rm = rooms[m.m] && !rooms[m.m].priv ? rooms[m.m] : rooms.classic;
+      if (rm.priv && humanCount(rm) >= MAX_PRIVATE) return send(ws, { t: 'err', m: 'Room is full (8 players max).' });
       me = mk(rm, ws, String(m.n || 'Blob').replace(/[<>&"']/g, '').slice(0, 12) || 'Blob', (m.s | 0) % 6, false);
-      send(ws, { t: 'init', id: me.id });
+      if (rm.priv && !rm.hostId) rm.hostId = me.id;
+      send(ws, { t: 'init', id: me.id, c: rm.priv ? rm.k : '', mode: rm.mode });
       if (rm.phase === 'lobby' || (rm.phase === 'count' && rm.ents.length < rm.M.bots + 1)) rm.ents.push(me);
       else { rm.queue.push(me); send(ws, { t: 'q' }); }
     } else if (me && m.t === 'i') {
       const x = +m.x || 0, y = +m.y || 0, l = Math.hypot(x, y) || 1;
       me.inp = { x: x / l, y: y / l, m: Math.min(1, Math.max(0, +m.m || 0)) };
+    } else if (me && m.t === 'rtc' && me.rm.priv && JSON.stringify(m.d || '').length < 8000) {
+      for (const e of me.rm.ents.concat(me.rm.queue)) if (!e.bot && e !== me && (m.to === 0 || e.id === m.to)) send(e.ws, { t: 'rtc', from: me.id, d: m.d });
+    } else if (me && m.t === 'go') { if (me.rm.priv && me.rm.hostId === me.id && me.rm.phase === 'lobby') me.rm.go = true;
     } else if (me && m.t === 'd') dash(me, +m.x || me.inp.x, +m.y || me.inp.y);
   });
-  ws.on('close', () => { if (me) { me.rm.ents = me.rm.ents.filter(e => e !== me); me.rm.queue = me.rm.queue.filter(e => e !== me); } });
+  ws.on('close', () => { if (me) { const rm = me.rm; rm.ents = rm.ents.filter(e => e !== me); rm.queue = rm.queue.filter(e => e !== me); if (rm.hostId === me.id) { const n = rm.ents.concat(rm.queue).find(e => !e.bot); rm.hostId = n ? n.id : 0; } } });
 });
 
 function dash(e, dx, dy) {
@@ -59,7 +75,7 @@ function startRound(rm) {
   rm.obs = [];
   for (let i = 0; i < M.ob; i++) { const a = i * Math.PI * 2 / M.ob + .5; rm.obs.push({ x: Math.cos(a) * M.R0 * .38, y: Math.sin(a) * M.R0 * .38, r: 26 }); }
   rm.pk = []; rm.pu = 3; rm.ev = { k: 0, t: 7, wx: 0, wy: 0 };
-  rm.R = M.R0; rm.T = 0; rm.hd = 0; rm.phase = 'count'; rm.pt = 4;
+  rm.R = M.R0; rm.T = 0; rm.hd = 0; rm.go = false; rm.phase = 'count'; rm.pt = 4;
 }
 function botInput(rm, b, dt) {
   b.ait -= dt;
@@ -138,7 +154,10 @@ function step(rm, dt) {
 function loop(rm) {
   const humans = rm.ents.some(e => !e.bot);
   if (!humans && rm.phase !== 'lobby') { rm.phase = 'lobby'; rm.pt = 10; rm.ents = []; rm.obs = []; rm.pk = []; return; }
-  if (rm.phase === 'lobby') { if (rm.ents.filter(e => !e.bot).length >= 2 && rm.pt > 4) rm.pt = 4; if (humans && (rm.pt -= DT) <= 0) startRound(rm); }
+  if (rm.phase === 'lobby') {
+    if (rm.priv && !rm.auto) { if (humans && rm.go) startRound(rm); }
+    else { if (rm.ents.filter(e => !e.bot).length >= 2 && rm.pt > 4) rm.pt = 4; if (humans && (rm.pt -= DT) <= 0) startRound(rm); }
+  }
   else if (rm.phase === 'count') { if ((rm.pt -= DT) <= 0) { rm.phase = 'play'; rm.T = 0; } }
   else if (rm.phase === 'play') {
     step(rm, DT);
@@ -151,7 +170,7 @@ function loop(rm) {
   } else if (rm.phase === 'over') { step(rm, DT); if ((rm.pt -= DT) <= 0) { rm.phase = 'lobby'; rm.pt = 10; } }
   if (++rm.tick % 3 === 0) {
     if (humans || rm.queue.length) {
-      const msg = JSON.stringify({ t: 's', st: rm.phase, pt: Math.ceil(Math.max(0, rm.pt)), T: rm.T, R: rm.R, n: rm.ents.length, h: rm.ents.filter(e => !e.bot).length + rm.queue.length, E: rm.ev.k,
+      const msg = JSON.stringify({ t: 's', st: rm.phase, pt: Math.ceil(Math.max(0, rm.pt)), T: rm.T, R: rm.R, n: rm.ents.length, h: rm.ents.filter(e => !e.bot).length + rm.queue.length, E: rm.ev.k, c: rm.priv ? rm.k : '', hid: rm.hostId, a: rm.auto ? 1 : 0,
         b: rm.ents.filter(e => e.fall < 1).map(e => [e.id, +e.x.toFixed(1), +e.y.toFixed(1), Math.round(e.vx), Math.round(e.vy), +e.r.toFixed(1), +e.fall.toFixed(2), e.dt > 0 ? 1 : 0, +e.cd.toFixed(1), e.skin, e.name, e.bot ? 1 : 0]),
         o: rm.obs.map(o => [Math.round(o.x), Math.round(o.y), o.r]), p: rm.pk.map(q => [Math.round(q.x), Math.round(q.y), q.k]), ev: rm.evs });
       for (const e of rm.ents.concat(rm.queue)) if (e.ws && e.ws.readyState === 1) e.ws.send(msg);
@@ -159,5 +178,5 @@ function loop(rm) {
     rm.evs = [];
   }
 }
-setInterval(() => { for (const k in rooms) loop(rooms[k]); }, 1000 / 60);
+setInterval(() => { for (const k in rooms) { const rm = rooms[k]; loop(rm); if (rm.priv && !rm.ents.some(e => !e.bot) && !rm.queue.length) delete rooms[k]; } }, 1000 / 60);
 console.log('Squish Sumo server on port ' + (process.env.PORT || 8080));
