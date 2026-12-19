@@ -43,13 +43,14 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;background:ra
 <div class="skins" id="skins"></div><div class="skins modes" id="modes"></div><p id="mdesc"></p>
 <input id="nm" maxlength="12" placeholder="Your name" aria-label="Your name"><br><button class="go" id="play">Play</button><button class="go alt" id="online">Play online</button><br><button class="go sm" id="friends">👥 Play with friends</button><br><input id="jc" maxlength="5" placeholder="Room code" aria-label="Room code"> <button class="go sm" id="joinb">Join</button><p id="mst" style="color:#ffcf4a;font-weight:700;min-height:1.4em"></p>
 <p id="best"></p>
-<p>Move: mouse, WASD or drag. Dash: click, Space or the button.</p></div></div>
+<p>Move: mouse, WASD or drag. Dash: click, Space or the button.</p><p style="font-size:12px;opacity:.85">Privacy: online play sends your chosen display name (and your connection address, as with any website) to our game server so other players in your room can see you. Nothing else is collected. Your best score stays on your device. Voice and text chat are off.</p></div></div>
 <div class="ov hide" id="end"><div class="card"><div class="big" id="ee"></div><h2 id="et"></h2><p id="ed"></p><button class="go" id="again">Play again</button> <button class="go sm" id="eleave" style="background:#8a8fb5;box-shadow:0 5px 0 #5b5f80">Menu</button></div></div>
 
 <script>
-let mute=0,cgMute=0,cgChat=0,adM=0,paused=0,roomCode='',voiceOn=false,micStream=null,peers={};const CG=()=>window.CrazyGames&&window.CrazyGames.SDK;
-const SDK={async init(){try{await CG().init();const sg=CG().game;sg.loadingStop&&sg.loadingStop();cgMute=!!(sg.settings&&sg.settings.muteAudio);cgChat=!!(sg.settings&&sg.settings.disableChat);const um=()=>{$('mute').textContent=(mute||cgMute)?'🔇':'🔊'};um();sg.addSettingsChangeListener&&sg.addSettingsChangeListener(st=>{cgMute=!!st.muteAudio;cgChat=!!st.disableChat;um();if(cgChat&&voiceOn)voiceOff()});cgBoot(sg)}catch(e){}},
-gameplayStart(){try{CG().game.gameplayStart()}catch(e){}},gameplayStop(){try{CG().game.gameplayStop()}catch(e){}},happy(){try{CG().game.happytime()}catch(e){}},
+const VOICE=false; // voice chat is switched off for CrazyGames review (chat needs moderation)
+let roomJoin=true,mute=0,cgMute=0,cgChat=0,adM=0,paused=0,roomCode='',voiceOn=false,micStream=null,peers={};const CG=()=>window.CrazyGames&&window.CrazyGames.SDK;
+const SDK={async init(){try{await CG().init();const sg=CG().game;SDK.ready=true;if(SDK.playing)try{sg.gameplayStart()}catch(e){}sg.loadingStop&&sg.loadingStop();cgMute=!!(sg.settings&&sg.settings.muteAudio);cgChat=!!(sg.settings&&sg.settings.disableChat);const um=()=>{$('mute').textContent=(mute||cgMute)?'🔇':'🔊'};um();sg.addSettingsChangeListener&&sg.addSettingsChangeListener(st=>{cgMute=!!st.muteAudio;cgChat=!!st.disableChat;um();if(cgChat&&voiceOn)voiceOff()});cgBoot(sg)}catch(e){}},
+ready:false,playing:false,gameplayStart(){SDK.playing=true;if(SDK.ready)try{CG().game.gameplayStart()}catch(e){}},gameplayStop(){SDK.playing=false;if(SDK.ready)try{CG().game.gameplayStop()}catch(e){}},happy(){try{CG().game.happytime()}catch(e){}},
 requestAd(done){let f=0;const go=()=>{adM=0;paused=0;if(!f){f=1;done()}};try{CG().ad.requestAd('midgame',{adStarted(){adM=1;paused=1},adFinished:go,adError:go})}catch(e){go()}}};
 const $=id=>document.getElementById(id),rnd=(a,b)=>a+Math.random()*(b-a);
 const cv=$('c'),g=cv.getContext('2d');let W,H,S,dpr;
@@ -78,7 +79,7 @@ SK.forEach((s,i)=>{const b=document.createElement('button');b.style.background=s
 $('skins').children[0].classList.add('sel');
 Object.keys(MODES).forEach(k=>{const b=document.createElement('button');b.textContent=MODES[k].e+' '+MODES[k].n;if(k===md)b.classList.add('sel');b.onclick=()=>{md=k;[...$('modes').children].forEach(c=>c.classList.toggle('sel',c===b));$('mdesc').textContent=MODES[k].d};$('modes').appendChild(b)});
 $('mdesc').textContent=MODES[md].d;
-let ac;function snd(f,d,v){if(mute||cgMute||adM)return;try{ac=ac||new AudioContext();const o=ac.createOscillator(),n=ac.createGain();o.type='triangle';o.frequency.value=f;n.gain.value=v||.05;o.connect(n);n.connect(ac.destination);o.start();n.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.stop(ac.currentTime+d)}catch(e){}}
+let ac;document.addEventListener('touchend',()=>{if(ac&&ac.state==='suspended')ac.resume()});function snd(f,d,v){if(mute||cgMute||adM)return;try{ac=ac||new AudioContext();const o=ac.createOscillator(),n=ac.createGain();o.type='triangle';o.frequency.value=f;n.gain.value=v||.05;o.connect(n);n.connect(ac.destination);o.start();n.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.stop(ac.currentTime+d)}catch(e){}}
 function mkb(x,y,c,hat,name,isP){return{x,y,vx:0,vy:0,r:isP?24:rnd(21,27),c,hat,name,isP,fall:0,falling:false,cd:0,dt:0,last:null,lt:0,a:0,ait:0,tg:null,bd:999,sk:rnd(.7,1),k:0,place:0}}
 function start(){
  bl=[];const cols=['#ffd166','#06d6a0','#ef476f','#118ab2','#c77dff','#ff9f1c','#80ed99','#f72585','#4cc9f0'];
@@ -92,7 +93,7 @@ function start(){
  t=0;R=MD.R0;pts=[];fl=[];shake=0;endT=0;ko=0;warned=0;tgt=null;mode='play';
  ['menu','end'].forEach(i=>$(i).classList.add('hide'));$('hud').classList.remove('hide');$('dash').classList.remove('hide');
  cnt=1.6;say(MD.e+' '+MD.n+'… get ready!');hint();SDK.gameplayStart()}
-function hint(){const h=$('hint');h.textContent='ontouchstart' in window?'Drag to steer · Tap DASH to bonk rivals off the edge!':'Move with mouse or WASD · Click or Space to dash · Bonk rivals off the edge!';h.style.opacity=1;clearTimeout(hint.t);hint.t=setTimeout(()=>h.style.opacity=0,6000)}
+function hint(){const h=$('hint');h.textContent='Steer with mouse, WASD or by dragging · Dash with click, Space or the DASH button · Bonk rivals off the edge!';h.style.opacity=1;clearTimeout(hint.t);hint.t=setTimeout(()=>h.style.opacity=0,6000)}
 function feed(s){const d=document.createElement('div');d.textContent=s;$('feed').appendChild(d);setTimeout(()=>d.remove(),3500);if($('feed').children.length>4)$('feed').firstChild.remove()}
 function say(s){const m=$('msg');m.textContent=s;m.style.opacity=1;clearTimeout(say.t);say.t=setTimeout(()=>m.style.opacity=0,1400)}
 function dash(b,dx,dy){if(online){if(b===P&&ws&&ws.readyState===1)ws.send(JSON.stringify({t:'d',x:dx,y:dy}));return}if(b.cd>0||b.falling)return;const d=Math.hypot(dx,dy)||1;b.vx+=dx/d*560;b.vy+=dy/d*560;b.cd=b.tb>0?.3:1.4;b.dt=.28;if(b.isP)snd(300,.15,.06)}
@@ -216,21 +217,22 @@ const WS_URL='wss://squish-sumo.onrender.com'; // <-- put your deployed server a
 const mst=s=>{const e=$('mst');if(e)e.textContent=s||''};
 function goOnline(opt){opt=opt||{};goOnline.err='';
  mst('Connecting… the free server can take up to a minute to wake up.');clearTimeout(goOnline.t2);goOnline.t2=setTimeout(()=>{if(ws&&ws.readyState!==1){goOnline.err='Could not connect. Check your internet, try switching Wi-Fi / mobile data, then try again.';try{ws.close()}catch(e){}}},45000);clearTimeout(goOnline.t);goOnline.t=setTimeout(()=>{if(!ws||ws.readyState!==1)mst('Still connecting… the server is waking up. Please wait.')},12000);
- try{ws&&ws.close()}catch(e){}
+ if(voiceOn)voiceOff();if(ws){ws.onclose=null;ws.onmessage=null;try{ws.close()}catch(e){}}
  online=true;B={};bl=[];P=null;MD=MODES[md];TH=THEMES[MD.th];cv.style.background=TH.bg;Z=300/MD.R0;obs=[];pk=[];tot=MD.bots+1;ev2={k:0,t:7};say('Connecting…');
  ws=new WebSocket(WS_URL);
  ws.onopen=()=>{clearTimeout(goOnline.t2);ws.send(JSON.stringify(Object.assign({t:'join',n:$('nm').value||'Blob',s:sk,m:md},opt)))};
  ws.onmessage=e=>{const m=JSON.parse(e.data);
-  if(m.t==='init'){if((opt.p||opt.c)&&!m.c){goOnline.err='The server is outdated. Upload the new server.js to GitHub and wait for Render to redeploy.';try{ws.close()}catch(e){}return}mst('');myId=m.id;roomCode=m.c||'';md=m.mode||md;MD=MODES[md];TH=THEMES[MD.th];cv.style.background=TH.bg;Z=300/MD.R0;tot=MD.bots+1;if(roomCode){try{CG().game.showInviteButton({roomId:roomCode})}catch(e){}}}
+  if(m.t==='init'){if((opt.p||opt.c)&&!m.c){goOnline.err='The server is outdated. Upload the new server.js to GitHub and wait for Render to redeploy.';try{ws.close()}catch(e){}return}mst('');myId=m.id;roomCode=m.c||'';md=m.mode||md;MD=MODES[md];TH=THEMES[MD.th];cv.style.background=TH.bg;Z=300/MD.R0;tot=MD.bots+1;if(roomCode){roomJoin=true;try{CG().game.updateRoom({roomId:roomCode,isJoinable:true,inviteParams:{roomId:roomCode}})}catch(e){}try{CG().game.showInviteButton({roomId:roomCode})}catch(e){}}}
   else if(m.t==='err'){goOnline.err=m.m;try{ws.close()}catch(e){}}
   else if(m.t==='rtc')onRtc(m.from,m.d);
   else if(m.t==='q')say('Round in progress. You join the next one!');
   else if(m.t==='s')onState(m);
   else if(m.t==='out'||m.t==='end'){ko=m.k;setTimeout(()=>finish(m.p),m.t==='out'?1400:800)}};
- ws.onclose=()=>{if(online){online=false;mode='menu';bl=[];P=null;['hud','dash','end'].forEach(i=>$(i).classList.add('hide'));$('menu').classList.remove('hide');{const em=goOnline.err||'Could not reach the server.';say(em);mst(em);goOnline.err='';if(voiceOn)voiceOff();$('vc').classList.add('hide')}try{CG().game.hideInviteButton()}catch(e){}}}}
+ ws.onclose=()=>{if(online){online=false;mode='menu';bl=[];P=null;['hud','dash','end'].forEach(i=>$(i).classList.add('hide'));$('menu').classList.remove('hide');{try{CG().game.leftRoom()}catch(e){}const em=goOnline.err||'Could not reach the server.';say(em);mst(em);goOnline.err='';if(voiceOn)voiceOff();$('vc').classList.add('hide')}try{CG().game.hideInviteButton()}catch(e){}}}}
 function onState(m){
  if(m.st==='count'&&mode!=='play'){mode='play';ko=0;$('ko').textContent=0;['menu','end'].forEach(i=>$(i).classList.add('hide'));['hud','dash'].forEach(i=>$(i).classList.remove('hide'));SDK.gameplayStart()}
- $('lobby').classList.toggle('hide',m.st!=='lobby');$('vc').classList.toggle('hide',!roomCode);
+ $('lobby').classList.toggle('hide',m.st!=='lobby');$('vc').classList.toggle('hide',!(VOICE&&roomCode));
+ if(roomCode){const j=m.h<8;if(j!==roomJoin){roomJoin=j;try{CG().game.updateRoom({isJoinable:j})}catch(e){}if(!j){try{CG().game.hideInviteButton()}catch(e){}}else{try{CG().game.showInviteButton({roomId:roomCode})}catch(e){}}}}
  if(m.st==='lobby'){['menu','end'].forEach(i=>$(i).classList.add('hide'));const host=m.hid===myId;
   $('lt').textContent=m.c?(m.a?'🏠 Room '+m.c+' · starting in '+m.pt+'s':'🏠 Room '+m.c+' · '+m.h+'/8 players. '+(host?'Share the invite link, then press Start.':'Waiting for the host to start…')):'👥 Waiting for players… '+m.h+' online · starting in '+m.pt+'s';
   $('lcopy').style.display=m.c?'':'none';$('lstart').style.display=m.c&&host&&!m.a?'':'none'}
@@ -259,7 +261,7 @@ $('joinb').onclick=()=>{const c=$('jc').value.trim().toUpperCase();if(c)goOnline
 $('lstart').onclick=()=>{if(ws&&ws.readyState===1)ws.send('{"t":"go"}')};
 $('lcopy').onclick=()=>{let l=location.href.split('?')[0]+'?roomId='+roomCode;try{l=CG().game.inviteLink({roomId:roomCode})||l}catch(e){}
  try{navigator.clipboard.writeText(l);say('Invite link copied!')}catch(e){prompt('Copy this link',l)}};
-function leave(){if(voiceOn)voiceOff();$('vc').classList.add('hide');online=false;try{ws&&ws.close()}catch(e){}ws=null;mode='menu';bl=[];P=null;roomCode='';['hud','dash','end','lobby'].forEach(i=>$(i).classList.add('hide'));$('menu').classList.remove('hide');try{CG().game.hideInviteButton()}catch(e){}SDK.gameplayStop()}
+function leave(){try{CG().game.leftRoom()}catch(e){}if(voiceOn)voiceOff();$('vc').classList.add('hide');online=false;try{ws&&ws.close()}catch(e){}ws=null;mode='menu';bl=[];P=null;roomCode='';['hud','dash','end','lobby'].forEach(i=>$(i).classList.add('hide'));$('menu').classList.remove('hide');try{CG().game.hideInviteButton()}catch(e){}SDK.gameplayStop()}
 $('lleave').onclick=leave;$('eleave').onclick=leave;
 // ---- voice chat (WebRTC, peer to peer, private rooms only; the server only relays the handshake) ----
 const rtcSend=(to,d)=>{ws&&ws.readyState===1&&ws.send(JSON.stringify({t:'rtc',to,d}))};
@@ -286,7 +288,10 @@ async function onRtc(from,d){try{
  else if(d.t==='bye')dropPeer(from)}catch(e){}}
 $('vc').onclick=voiceToggle;
 // CrazyGames multiplayer: open from an invite link, or instantly create a room when the portal asks for it
-function cgBoot(sg){try{const code=sg.getInviteParam&&sg.getInviteParam('roomId');if(code){goOnline({c:String(code)});return}
+async function cgBoot(sg){
+ try{const u=await CG().user.getUser();if(u&&u.username&&!$('nm').value)$('nm').value=String(u.username).slice(0,12)}catch(e){}
+ try{sg.addJoinRoomListener&&sg.addJoinRoomListener(pr=>{const c=pr&&pr.roomId;if(c&&c!==roomCode)goOnline({c:String(c)})})}catch(e){}
+ try{const code=sg.getInviteParam&&sg.getInviteParam('roomId');if(code){goOnline({c:String(code)});return}
  const im=typeof sg.isInstantMultiplayer==='function'?sg.isInstantMultiplayer():sg.isInstantMultiplayer;if(im)goOnline({p:1,a:1})}catch(e){}}
 $('again').onclick=()=>{if(online){$('end').classList.add('hide');say('Next round starts soon…');return}SDK.requestAd(start)};
 $('mute').onclick=()=>{mute=!mute;$('mute').textContent=(mute||cgMute)?'🔇':'🔊'};
